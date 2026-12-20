@@ -429,8 +429,10 @@ impl Core {
                         || e.categories.iter().any(|c| q.category_selectors.contains(c)))
             })
             .collect();
-        let by_name: HashMap<&str, &dyn SearchEngine> =
-            engines.iter().map(|e| (e.name(), e.as_ref())).collect();
+        let mut by_name: HashMap<&str, &dyn SearchEngine> = HashMap::new();
+        for e in engines {
+            by_name.insert(e.name(), &**e);
+        }
 
         let mut suspended: Vec<SuspendedInfo> = Vec::new();
         let mut queried: Vec<String> = Vec::new();
@@ -476,17 +478,20 @@ impl Core {
                     pending += 1;
                     scope.spawn(move || {
                         let (tx2, rx2) = mpsc::channel();
-                        let _ = std::thread::Builder::new().spawn(move || {
-                            let r = engine.search(q_ref);
-                            let _ = tx2.send(r);
-                        });
+                        std::thread::scope(|inner| {
+                            let tx2c = tx2.clone();
+                            inner.spawn(move || {
+                                let r = engine.search(q_ref);
+                                let _ = tx2c.send(r);
+                            });
                         let r = match rx2.recv_timeout(Duration::from_millis(*timeout_ms)) {
                             Ok(r) => r,
                             Err(_) => Err(EngineError::Other(format!(
                                 "engine timeout after {timeout_ms} ms"
                             ))),
                         };
-                        let _ = tx.send((name.clone(), r));
+                            let _ = tx.send((name.clone(), r));
+                        });
                     });
                 }
             }

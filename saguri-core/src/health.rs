@@ -91,15 +91,20 @@ impl EngineHealth {
             }
             Outcome::Error => {
                 self.errors += 1;
-                if self.calls >= CIRCUIT_MIN_CALLS
-                    && (self.errors as f64) / (self.calls as f64) > CIRCUIT_ERROR_RATE
-                {
-                    self.suspend(
-                        Duration::from_secs(CIRCUIT_OPEN_SECS),
-                        "circuit breaker open (statistical)",
-                    );
-                }
             }
+        }
+        // The circuit condition is a property of the call history, not
+        // of the latest outcome: evaluate it on every record, so a rate
+        // crossed as the minimum-call floor is reached opens the breaker
+        // even when the crossing record is a success.
+        if self.calls >= CIRCUIT_MIN_CALLS
+            && (self.errors as f64) / (self.calls as f64) > CIRCUIT_ERROR_RATE
+            && !self.is_suspended()
+        {
+            self.suspend(
+                Duration::from_secs(CIRCUIT_OPEN_SECS),
+                "circuit breaker open (statistical)",
+            );
         }
     }
     /// Test hook: force a suspension state without waiting.

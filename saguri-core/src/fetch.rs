@@ -70,7 +70,7 @@ pub fn resolve_public(raw: &str) -> Result<(url::Url, IpAddr), String> {
         }
         return Err(format!("host {host} is not a public address"));
     }
-    let port = u.port_or_known_port().unwrap_or(443);
+    let port = u.port_or_known_default().unwrap_or(443);
     let addrs: Vec<IpAddr> = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|e| format!("resolve {host}: {e}"))?
@@ -154,7 +154,7 @@ fn fetch_once(raw_url: &str, timeout: Duration) -> Result<FetchOutcome, String> 
 
 fn fetch_once_with(u: &url::Url, ip: IpAddr, timeout: Duration) -> Result<FetchOutcome, String> {
     let host = u.host_str().unwrap().to_string();
-    let port = u.port_or_known_port().unwrap_or(443);
+    let port = u.port_or_known_default().unwrap_or(443);
     let secs = timeout.as_secs().max(1).to_string();
     let resolve = format!("{host}:{port}:{ip}");
     let mut child = Command::new("curl")
