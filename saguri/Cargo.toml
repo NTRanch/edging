@@ -1,0 +1,10 @@
+[package]
+name = "saguri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+saguri-core = { path = "../saguri-core" }
+saguri-registry = { path = "../saguri-registry" }
+serde_json = { workspace = true }
