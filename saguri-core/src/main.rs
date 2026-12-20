@@ -152,6 +152,13 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "library" | "docs" | "docs-search" | "docs-reindex" => match load_config(&args) {
+            Ok(cfg) => docs_verbs(&cfg, &args[0], &args[1..]),
+            Err(e) => {
+                eprintln!("config INVALID: {e}");
+                ExitCode::FAILURE
+            }
+        },
         "serve" => match load_config(&args) {
             Ok(cfg) => serve(cfg),
             Err(e) => {
@@ -229,4 +236,173 @@ fn handle_request(core: &mut Core, request_line: &str) -> String {
         return serde_json::to_string(&report).unwrap_or_else(|_| "{}".into());
     }
     "not found".to_string()
+}
+
+
+// ---------- Docs verbs (CONTEXT7 ADDENDUM §3.2/§3.3) ----------
+
+fn docs_service(cfg: &Config) -> saguri_core::docs::DocsService {
+    saguri_core::docs::DocsService::new(
+        cfg.clone(),
+        std::sync::Arc::new(saguri_core::docs::CurlDocsTransport),
+    )
+}
+
+fn print_hits(hits: &[saguri_core::docs::ResolveHit]) {
+    for h in hits {
+        println!(
+            "{}\t{}\tsnippets={}\treputation={}\tbenchmark={}\tversions=[{}]\tbackend={}",
+            h.id,
+            h.title,
+            h.snippets.map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
+            h.reputation.as_deref().unwrap_or("-"),
+            h.benchmark.map(|b| format!("{b:.0}")).unwrap_or_else(|| "-".into()),
+            h.versions.join(","),
+            h.backend
+        );
+    }
+}
+
+fn print_answer(a: &saguri_core::docs::DocsAnswer) {
+    println!("library: {} (backend {})", a.library_id, a.backend);
+    println!(
+        "requested_version: {}",
+        a.requested_version.as_deref().unwrap_or("-")
+    );
+    println!(
+        "served_version: {}",
+        a.served_version.as_deref().unwrap_or("-")
+    );
+    if let Some(r) = &a.redirected_from {
+        println!("redirected_from: {r}");
+    }
+    if a.from_cache {
+        println!("from_cache: true");
+    }
+    if let Some(t) = a.indexed_at {
+        println!("indexed_at: {t}");
+    }
+    for s in &a.snippets {
+        let kind = match s.kind {
+            saguri_core::docs::SnippetKind::Code => "code",
+            saguri_core::docs::SnippetKind::Info => "info",
+        };
+        println!(
+            "\n--- [{kind}] {}{}",
+            s.title,
+            s.language.as_ref().map(|l| format!(" ({l})")).unwrap_or_default()
+        );
+        if let Some(b) = &s.breadcrumb {
+            println!("breadcrumb: {b}");
+        }
+        println!("{}", s.body);
+    }
+    if a.snippets.is_empty() {
+        println!("(no snippets)");
+    }
+}
+
+fn docs_verbs(cfg: &Config, verb: &str, args: &[String]) -> ExitCode {
+    use saguri_core::docs::{DocsBackend, DocsService};
+    let mut svc: DocsService = docs_service(cfg);
+    let backend = match opt(args, "--backend").as_deref() {
+        Some("hosted") => Some(DocsBackend::Hosted),
+        Some("local") => Some(DocsBackend::Local),
+        Some(other) => {
+            eprintln!("unknown backend {other:?} (hosted|local)");
+            return ExitCode::FAILURE;
+        }
+        None => None,
+    };
+    let pos: Vec<String> = {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--language" || args[i] == "--backend" || args[i] == "--source" {
+                i += 2;
+            } else if args[i].starts_with("--") {
+                i += 1;
+            } else {
+                out.push(args[i].clone());
+                i += 1;
+            }
+        }
+        out
+    };
+    match verb {
+        "library" => {
+            if pos.len() < 2 {
+                eprintln!("usage: saguri-core library <name> <query...>");
+                return ExitCode::FAILURE;
+            }
+            match svc.resolve(&pos[0], &pos[1..].join(" "), backend) {
+                Ok(hits) => {
+                    print_hits(&hits);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "docs" => {
+            if pos.len() < 2 {
+                eprintln!(
+                    "usage: saguri-core docs <libraryId> <query...> [--language L] [--backend hosted|local]"
+                );
+                return ExitCode::FAILURE;
+            }
+            let language = opt(args, "--language");
+            match svc.query_docs(&pos[0], &pos[1..].join(" "), language.as_deref(), backend) {
+                Ok(a) => {
+                    print_answer(&a);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "docs-search" => {
+            if pos.is_empty() {
+                eprintln!("usage: saguri-core docs-search <query...>");
+                return ExitCode::FAILURE;
+            }
+            match svc.search_docs(&pos.join(" "), backend) {
+                Ok(results) => {
+                    for r in &results {
+                        println!("== {} via {}", r.hit.id, r.hit.backend);
+                        print_answer(&r.answer);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "docs-reindex" => {
+            let source = opt(args, "--source");
+            match svc.reindex(source.as_deref()) {
+                Ok(stats) => {
+                    println!(
+                        "reindexed: {} libraries, {} snippets, indexed_at={}",
+                        stats.libraries, stats.snippets, stats.indexed_at
+                    );
+                    for w in &stats.warnings {
+                        println!("warning: {w}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        _ => ExitCode::FAILURE,
+    }
 }

@@ -48,6 +48,9 @@ impl LiveEngine {
     fn build_url(&self, q: &ParsedQuery) -> String {
         let base = &self.cfg.base_url;
         match self.cfg.adapter {
+            // Docs engines are served by the docs module (header-aware,
+            // resolver-pinned transport); never routed through here.
+            AdapterKind::Docs => base.clone(),
             AdapterKind::Mediawiki => {
                 let root = base.trim_end_matches('/');
                 format!(
@@ -105,6 +108,9 @@ impl SearchEngine for LiveEngine {
             AdapterKind::Rss => Ok(parse_rss(&out.body, &self.cfg.name)),
             AdapterKind::Mediawiki => parse_mediawiki(&out.body, &self.cfg),
             AdapterKind::Xpath => Ok(parse_xpath(&out.body, &self.cfg)),
+            AdapterKind::Docs => Err(EngineError::Other(
+                "docs adapter is served by the docs module".into(),
+            )),
         }
     }
 }
@@ -484,12 +490,12 @@ impl Core {
                                 let r = engine.search(q_ref);
                                 let _ = tx2c.send(r);
                             });
-                        let r = match rx2.recv_timeout(Duration::from_millis(*timeout_ms)) {
-                            Ok(r) => r,
-                            Err(_) => Err(EngineError::Other(format!(
-                                "engine timeout after {timeout_ms} ms"
-                            ))),
-                        };
+                            let r = match rx2.recv_timeout(Duration::from_millis(*timeout_ms)) {
+                                Ok(r) => r,
+                                Err(_) => Err(EngineError::Other(format!(
+                                    "engine timeout after {timeout_ms} ms"
+                                ))),
+                            };
                             let _ = tx.send((name.clone(), r));
                         });
                     });

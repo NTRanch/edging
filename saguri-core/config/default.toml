@@ -103,3 +103,23 @@ fetch_method = "HTML page fetch, declared extraction rules"
 terms_source = "https://smutbase.com (no published automated-access terms found)"
 checked_date = "2026-12-20"
 judgement = "restricted"
+
+
+# Docs (CONTEXT7 ADDENDUM section 3.2): the hosted docs backend, consumed
+# as a named, keyed external dependency. Saguri's routing law keeps it a
+# fallback: the local index answers by default; this engine is admitted
+# only under the full profile or an explicit --backend hosted act. The
+# key is read from the environment at request time and never stored.
+[[engines]]
+name = "context7-hosted"
+adapter = "docs"
+backend = "hosted"
+base_url = "https://context7.com"
+categories = ["docs"]
+timeout_ms = 15000
+api_key_env = "CONTEXT7_API_KEY"
+[engines.audit]
+fetch_method = "documented public REST API (Context7 API guide), Bearer key, no telemetry sent"
+terms_source = "https://context7.com/docs/api-guide"
+judgement = "permitted"
+checked_date = "2026-12-20"

@@ -18,6 +18,8 @@
 //!            - spam) * page_factor + authority + language
 
 pub mod config;
+pub mod docs;
+pub mod docs_index;
 pub mod engine;
 pub mod fetch;
 pub mod health;

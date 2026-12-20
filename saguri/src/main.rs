@@ -69,9 +69,95 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        "library" | "docs" | "docs-search" | "docs-reindex" => {
+            let mut svc = saguri_core::docs::DocsService::new(
+                cfg,
+                std::sync::Arc::new(saguri_core::docs::CurlDocsTransport),
+            );
+            saguri_docs_verbs(&mut svc, &args[0], &args[1..])
+        }
         other => {
             eprintln!("unknown verb {other:?} (try --help)");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Docs verbs delegated to the core service (CONTEXT7 ADDENDUM §3.2/§3.3).
+/// Saguri default: the local backend answers; hosted only via full
+/// profile or an explicit --backend hosted.
+fn saguri_docs_verbs(
+    svc: &mut saguri_core::docs::DocsService,
+    verb: &str,
+    args: &[String],
+) -> ExitCode {
+    let backend = match args.windows(2).find(|w| w[0] == "--backend").map(|w| w[1].as_str()) {
+        Some("hosted") => Some(saguri_core::docs::DocsBackend::Hosted),
+        Some("local") => Some(saguri_core::docs::DocsBackend::Local),
+        Some(other) => {
+            eprintln!("unknown backend {other:?} (hosted|local)");
+            return ExitCode::FAILURE;
+        }
+        None => None,
+    };
+    let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    match verb {
+        "library" => {
+            if pos.len() < 2 {
+                eprintln!("usage: saguri library <name> <query...>");
+                return ExitCode::FAILURE;
+            }
+            match svc.resolve(pos[0], &pos[1..].iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "), backend) {
+                Ok(hits) => {
+                    for h in &hits {
+                        println!("{}\t{}\tbackend={}", h.id, h.title, h.backend);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => { eprintln!("error: {e}"); ExitCode::FAILURE }
+            }
+        }
+        "docs" => {
+            if pos.len() < 2 {
+                eprintln!("usage: saguri docs <libraryId> <query...>");
+                return ExitCode::FAILURE;
+            }
+            let language = args.windows(2).find(|w| w[0] == "--language").map(|w| w[1].clone());
+            match svc.query_docs(pos[0], &pos[1..].iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "), language.as_deref(), backend) {
+                Ok(a) => {
+                    println!("library: {} (backend {})", a.library_id, a.backend);
+                    println!("served_version: {}", a.served_version.as_deref().unwrap_or("-"));
+                    for s in &a.snippets {
+                        println!("\n--- {}\n{}", s.title, s.body);
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => { eprintln!("error: {e}"); ExitCode::FAILURE }
+            }
+        }
+        "docs-search" => {
+            if pos.is_empty() {
+                eprintln!("usage: saguri docs-search <query...>");
+                return ExitCode::FAILURE;
+            }
+            let q = pos.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ");
+            match svc.search_docs(&q, backend) {
+                Ok(results) => {
+                    for r in &results {
+                        println!("== {} via {}\n{} snippets", r.hit.id, r.hit.backend, r.answer.snippets.len());
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => { eprintln!("error: {e}"); ExitCode::FAILURE }
+            }
+        }
+        "docs-reindex" => match svc.reindex(None) {
+            Ok(stats) => {
+                println!("reindexed: {} libraries, {} snippets", stats.libraries, stats.snippets);
+                ExitCode::SUCCESS
+            }
+            Err(e) => { eprintln!("error: {e}"); ExitCode::FAILURE }
+        },
+        _ => ExitCode::FAILURE,
     }
 }

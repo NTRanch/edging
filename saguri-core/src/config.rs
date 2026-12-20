@@ -27,6 +27,9 @@ pub enum AdapterKind {
     Rss,
     Mediawiki,
     Xpath,
+    /// Library documentation (CONTEXT7 ADDENDUM §3.2): served by the
+    /// docs module, not the generic engine surface.
+    Docs,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,6 +53,9 @@ pub struct EngineConfig {
     /// Name of an environment variable holding a key — never a literal key.
     #[serde(default)]
     pub api_key_env: Option<String>,
+    /// Docs adapter only: which backend this entry names.
+    #[serde(default)]
+    pub backend: Option<crate::docs::DocsBackend>,
     pub audit: AuditRecord,
     #[serde(default)]
     pub min_spacing_ms: u64,
@@ -165,6 +171,13 @@ pub struct Config {
     pub weights: Weights,
     #[serde(default)]
     pub engines: Vec<EngineConfig>,
+    /// Local docs sources (Leg 5D), ingested by the explicit
+    /// `docs reindex` verb into the local index.
+    #[serde(default)]
+    pub docs_sources: Vec<crate::docs::DocsSource>,
+    /// Hosted docs cache TTL in seconds (addendum §3.2).
+    #[serde(default = "d_docs_ttl")]
+    pub docs_cache_ttl_secs: u64,
 }
 fn d_profile() -> Profile { Profile::Standard }
 fn d_mode() -> Mode { Mode::Hybrid }
@@ -175,6 +188,7 @@ fn d_grace() -> u64 { 250 }
 fn d_addr() -> String { "127.0.0.1".to_string() }
 fn d_port() -> u16 { 29485 }
 fn d_floor() -> usize { 3 }
+fn d_docs_ttl() -> u64 { 86_400 }
 
 impl Default for Config {
     fn default() -> Self {
@@ -211,6 +225,9 @@ impl Config {
             if !merged.engines.iter().any(|e| e.name == be.name) {
                 merged.engines.push(be.clone());
             }
+        }
+        if merged.docs_sources.is_empty() && !base.docs_sources.is_empty() {
+            merged.docs_sources = base.docs_sources.clone();
         }
         base = merged;
         base.validate()?;
@@ -273,6 +290,26 @@ impl Config {
         }
         if self.global_deadline_ms == 0 || self.global_deadline_ms > 120_000 {
             return Err("global_deadline_ms out of bounds".into());
+        }
+        // Docs sources (Leg 5D): IDs must parse in the §3.2 grammar and
+        // labels must be estate labels. Saguri admits sfw, nsfw, and both
+        // (it is the NSFW tree); the musashi-side refusal does not apply.
+        let mut doc_ids = std::collections::HashSet::new();
+        for ds in &self.docs_sources {
+            let parsed = crate::docs::LibraryId::parse(&ds.id)
+                .map_err(|e| format!("docs source {}: {e}", ds.id))?;
+            if !doc_ids.insert(parsed.base_id()) {
+                return Err(format!("duplicate docs source id {:?}", ds.id));
+            }
+            if !matches!(ds.label.as_str(), "sfw" | "nsfw" | "both") {
+                return Err(format!(
+                    "docs source {:?} has unknown label {:?}",
+                    ds.id, ds.label
+                ));
+            }
+            if ds.root.trim().is_empty() {
+                return Err(format!("docs source {:?} has an empty root", ds.id));
+            }
         }
         Ok(())
     }
