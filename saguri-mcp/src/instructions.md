@@ -1,0 +1,6 @@
+Call search for a one-off NSFW source search and session_open when you will page, refine, inspect, or emit results - skip both when the request needs no saguri discovery.
+saguri-mcp serves NSFW source-material discovery and triage for NTRanch over the saguri core and its registry. Discovery is not intake: candidate_emit is the only tool that crosses into the intake pipeline, and the pipeline gates remain the intake authority.
+Use session_open first, then session_page to page stored results without re-searching, session_refine to replace a session with a new search, result_inspect for full provenance and score breakdown, and session_close when finished.
+Call sources_list to see registry sources and their gates before emitting, and engines_status when a search returns little, to check for suspended engines - skip both when the search results are already sufficient.
+Sessions are bounded: at most 8 open at once, 100 results each, expiring after 30 idle minutes. An expired or unknown session is an execution error, not an empty result; do not retry an unchanged call after an error - change the input or report the code.
+If candidate_emit refuses, the registry validator rejected the record and nothing was written; report the refusal as a gate working, do not work around it, and never emit from a closed session.

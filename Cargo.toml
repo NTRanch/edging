@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["saguri", "saguri-core", "saguri-registry"]
+members = ["saguri", "saguri-core", "saguri-registry", "saguri-mcp"]
 
 [workspace.package]
 edition = "2024"
