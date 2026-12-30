@@ -1,11 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["saguri", "saguri-core", "saguri-registry", "saguri-mcp"]
+members = ["edging", "edging-core", "edging-registry", "edging-mcp"]
 
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
 license = "MIT"
+repository = "https://github.com/NTRanch/edging"
 rust-version = "1.85"
 
 [workspace.dependencies]

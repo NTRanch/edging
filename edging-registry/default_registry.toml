@@ -1,0 +1,127 @@
+# Edging default source registry (DESIGN §5.3 seed; full population Phase 4).
+
+[[source]]
+id = "danbooru"
+name = "Danbooru"
+base = "https://danbooru.donmai.us"
+artefact_classes = ["media", "dataset"]
+discovery = "api"
+route = "Danbooru metadata API (intake lane)"
+label = "nsfw"
+gates = ["section3-screen"]
+default_enabled = true
+notes = "Metadata API entry; the fathom media leg is a separate entry in the full registry."
+
+[[source]]
+id = "itch-io-public"
+name = "itch.io public"
+base = "https://itch.io"
+artefact_classes = ["game", "tool"]
+discovery = "metasearch"
+route = "itch.io public pages + uploads list (intake lane)"
+label = "both"
+gates = ["section3-screen", "licence-check"]
+default_enabled = true
+
+[[source]]
+id = "huggingface"
+name = "Hugging Face"
+base = "https://huggingface.co"
+artefact_classes = ["model", "dataset", "tool"]
+discovery = "api"
+route = "HF API discovery (intake lane)"
+label = "both"
+gates = ["model-gate", "licence-check"]
+default_enabled = true
+
+[[source]]
+id = "github-discovery"
+name = "GitHub third-party discovery"
+base = "https://github.com"
+artefact_classes = ["skill", "task", "mcp-server", "harness", "adapter", "tool"]
+discovery = "api"
+route = "GitHub search API (intake lane)"
+label = "both"
+gates = ["skill-payload-check", "licence-check", "grill-eval"]
+default_enabled = true
+
+[[source]]
+id = "skills-sh"
+name = "skills.sh"
+base = "https://www.skills.sh"
+artefact_classes = ["skill"]
+discovery = "metasearch"
+route = "skills.sh index + git clone / zip fetch (intake lane)"
+label = "both"
+gates = ["skill-payload-check", "licence-check", "grill-eval"]
+default_enabled = true
+notes = "surge.sh-hosted legs are reject-on-sight until payload-checked"
+
+[[source]]
+id = "smutbase"
+name = "SmutBase"
+base = "https://smutbase.com"
+artefact_classes = ["media", "model"]
+discovery = "metasearch"
+route = "metasearch/page-census, study-only (intake lane)"
+label = "nsfw"
+gates = ["section3-screen"]
+default_enabled = false
+notes = "study-only"
+
+[[source]]
+id = "gumroad"
+name = "Gumroad"
+base = "https://gumroad.com"
+artefact_classes = ["game", "media", "tool"]
+discovery = "metasearch"
+route = "Gumroad public pages (intake lane)"
+label = "both"
+gates = ["section3-screen", "licence-check"]
+default_enabled = true
+
+[[source]]
+id = "apibay-torrents"
+name = "Torrent index (apibay)"
+base = "https://apibay.org"
+artefact_classes = ["game", "media"]
+discovery = "api"
+route = "apibay index (intake lane, per-title note)"
+label = "both"
+gates = ["section3-screen"]
+default_enabled = false
+notes = "per-title §3 determination required before any intake"
+
+[[source]]
+id = "dlsite-via-distributor"
+name = "DLsite via distributor archives"
+base = "https://www.dlsite.com"
+artefact_classes = ["game"]
+discovery = "manual"
+route = "known route with no discovery leg — titles arrive as distributor archives"
+label = "nsfw"
+gates = ["section3-screen"]
+default_enabled = false
+notes = "registered so the finder can honestly say there is no discovery leg"
+
+[[source]]
+id = "estate-skills-registry"
+name = "Estate skills registry (local)"
+base = "https://localhost"
+artefact_classes = ["skill", "task", "mcp-server", "mcp-extension"]
+discovery = "local"
+route = "local rg/fd substrate over the estate skills tree"
+label = "both"
+gates = ["skill-payload-check", "licence-check"]
+default_enabled = true
+
+[[source]]
+id = "local-model-store"
+name = "Local model store (local)"
+base = "https://localhost"
+artefact_classes = ["model"]
+discovery = "local"
+route = "local census of the estate model store"
+label = "both"
+gates = ["model-gate"]
+default_enabled = true

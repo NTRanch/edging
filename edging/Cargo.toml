@@ -1,0 +1,11 @@
+[package]
+name = "edging"
+description = "CLI for Edging, the NTRanch source-material discovery tool; delegates to edging-core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+edging-core = { version = "0.1.0", path = "../edging-core" }
+edging-registry = { version = "0.1.0", path = "../edging-registry" }
+serde_json = { workspace = true }
