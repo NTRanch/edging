@@ -32,3 +32,7 @@ XDG variable-form (`$XDG_CONFIG_HOME`, `$XDG_STATE_HOME`,
 agreement 0.5, text_match 0.1, authority 8.0). Component definitions are
 in the `saguri-core` crate docs; worked examples are in
 `saguri-core/tests/validation.rs`.
+
+## skillscan (malicious-skill checker)
+
+`saguri skillscan check <dir> [--json]`, `saguri skillscan check-url <url> [--json]`, and `saguri skillscan refresh` wrap the estate `skillscan` binary (module `saguri-core::skillscan`). Skill content is untrusted data: it is only ever passed to the checker as data, never executed or installed. Verdicts mirror the checker exit codes — 0 CLEAN, 1 FINDINGS, 2 BLOCK — and a BLOCK is printed with a banner and never exits 0. Binary: `$SKILLSCAN_BIN` or `skillscan` on PATH. Intel: this app's own cache at `$XDG_CACHE_HOME/saguri/skillscan/intel.json` (seeded from the skillscan core worktree's `intel.json`); refresh it in place with `saguri skillscan refresh`.

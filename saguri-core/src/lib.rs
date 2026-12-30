@@ -25,6 +25,7 @@ pub mod fetch;
 pub mod health;
 pub mod query;
 pub mod ranking;
+pub mod skillscan;
 pub mod xdg;
 
 use serde::{Deserialize, Serialize};

@@ -10,7 +10,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         println!(
-            "saguri {} — source-material discovery (NTRanch)\n\nUSAGE:\n  saguri search <query> [--json] [--explain]\n  saguri find <query> [--json]        (alias of search)\n  saguri --check-config\n  saguri --check-engines\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
+            "saguri {} — source-material discovery (NTRanch)\n\nUSAGE:\n  saguri search <query> [--json] [--explain]\n  saguri find <query> [--json]        (alias of search)\n  saguri --check-config\n  saguri --check-engines\n  saguri skillscan check <dir> [--json]\n  saguri skillscan check-url <url> [--json]\n  saguri skillscan refresh\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
             saguri_core::VERSION
         );
         return ExitCode::SUCCESS;
@@ -68,6 +68,9 @@ fn main() -> ExitCode {
                 }
             }
             ExitCode::SUCCESS
+        }
+        "skillscan" => {
+            return ExitCode::from(saguri_skillscan(&args[1..]) as u8);
         }
         "library" | "docs" | "docs-search" | "docs-reindex" => {
             let mut svc = saguri_core::docs::DocsService::new(
@@ -159,5 +162,37 @@ fn saguri_docs_verbs(
             Err(e) => { eprintln!("error: {e}"); ExitCode::FAILURE }
         },
         _ => ExitCode::FAILURE,
+    }
+}
+
+/// skillscan verbs: check a skill directory or a source URL with the estate
+/// malicious-skill checker. Exit code mirrors skillscan: 0 CLEAN, 1 FINDINGS,
+/// 2 BLOCK — a BLOCK is printed in full and never exits 0.
+fn saguri_skillscan(args: &[String]) -> i32 {
+    let scan = saguri_core::skillscan::SkillScan::discover();
+    let json = args.iter().any(|a| a == "--json");
+    let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let report = match (pos.first().map(|s| s.as_str()), pos.get(1)) {
+        (Some("refresh"), _) => match scan.refresh_intel() {
+            Ok(text) => { print!("{text}"); return 0; }
+            Err(e) => { eprintln!("error: {e}"); return 1; }
+        },
+        (Some("check"), Some(dir)) => scan.check_dir(std::path::Path::new(dir)),
+        (Some("check-url"), Some(url)) => scan.check_url(url),
+        _ => {
+            eprintln!("usage: saguri skillscan check <dir> [--json] | check-url <url> [--json] | refresh");
+            return 2;
+        }
+    };
+    match report {
+        Ok(r) => {
+            if json {
+                println!("{}", serde_json::json!({"target": r.target, "score": r.score, "verdict": r.verdict.as_str(), "files_scanned": r.files_scanned, "findings": r.findings.iter().map(|f| serde_json::json!({"layer": f.layer, "rule": f.rule, "file": f.file, "evidence": f.evidence, "weight": f.weight, "block": f.block})).collect::<Vec<_>>()}));
+            } else {
+                print!("{}", saguri_core::skillscan::render(&r));
+            }
+            r.verdict.exit_code()
+        }
+        Err(e) => { eprintln!("error: {e}"); 1 }
     }
 }
