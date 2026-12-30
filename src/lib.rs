@@ -27,6 +27,7 @@ pub mod mcp;
 pub mod query;
 pub mod ranking;
 pub mod registry;
+pub mod skills;
 pub mod skillscan;
 pub mod xdg;
 

@@ -10,7 +10,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         println!(
-            "edging {} — source-material discovery (NTRanch)\n\nUSAGE:\n  edging search <query> [--json] [--explain]\n  edging find <query> [--json]        (alias of search)\n  edging --check-config\n  edging --check-engines\n  edging skillscan check <dir> [--json]\n  edging skillscan check-url <url> [--json]\n  edging skillscan refresh\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
+            "edging {} — source-material discovery (NTRanch)\n\nUSAGE:\n  edging search <query> [--json] [--explain]\n  edging search <query> [--json]\n  edging --check-config\n  edging --check-engines\n  edging skillscan check <dir> [--json]\n  edging skillscan check-url <url> [--json]\n  edging skillscan refresh\n  edging add <source> [-g] [-a <agents>] [-s <skills>] [-l] [--copy]\n  edging list|check|update|remove [-g] [--json]\n  edging install [--frozen-lockfile] | sync | migrate | init [name]\n  edging use <source>@<skill> | find <query> | config [list|get|set|unset|init|path|validate|edit]\n  edging agents\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
             edging::VERSION
         );
         return ExitCode::SUCCESS;
@@ -48,7 +48,7 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        "search" | "find" => {
+        "search" => {
             let query = args[1..]
                 .iter()
                 .filter(|a| !a.starts_with("--"))
@@ -74,6 +74,20 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        "find" => skills_find(&args[1..]),
+        "add" | "a" | "list" | "ls" | "use" | "check" | "update" | "upgrade" | "remove" | "rm"
+        | "install" | "i" | "sync" | "init" | "migrate" | "agents" => {
+            let canonical = match args[0].as_str() {
+                "a" => "add",
+                "ls" => "list",
+                "upgrade" => "update",
+                "rm" => "remove",
+                "i" => "install",
+                other => other,
+            };
+            skills_verb(canonical, &args[1..])
+        }
+        "config" => skills_config(&args[1..]),
         "skillscan" => ExitCode::from(edging_skillscan(&args[1..]) as u8),
         "library" | "docs" | "docs-search" | "docs-reindex" => {
             let mut svc = edging::docs::DocsService::new(
@@ -253,6 +267,535 @@ fn edging_skillscan(args: &[String]) -> i32 {
         Err(e) => {
             eprintln!("error: {e}");
             1
+        }
+    }
+}
+
+// ---------------------------------------------------------------- skills CLI
+// The Vercel `skills` verb set (census 2026-12-30) over edging::skills.
+// D1: --bypass-audit does not exist here — passing it is a hard error,
+// never a silent no-op. D2: telemetry opt-outs are accepted no-ops.
+
+use edging::skills::Opts;
+
+fn skills_roots() -> edging::skills::Roots {
+    edging::skills::Roots::from_env(std::env::current_dir().unwrap_or_default())
+}
+
+/// Parse the shared skills flags. Returns (opts, positionals) or an
+/// error string. Multi-value flags (-a/-s/--exclude) consume following
+/// non-flag values.
+fn parse_skills_opts(args: &[String]) -> Result<(Opts, Vec<String>), String> {
+    let mut opts = Opts {
+        frozen: std::env::var_os("CI").is_some(),
+        ..Opts::default()
+    };
+    let mut pos: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        let multi = |i: &mut usize| -> Vec<String> {
+            let mut vals = Vec::new();
+            while *i + 1 < args.len() && !args[*i + 1].starts_with('-') {
+                *i += 1;
+                vals.push(args[*i].clone());
+            }
+            vals
+        };
+        match a {
+            "-g" | "--global" => opts.global = true,
+            "-a" | "--agent" => opts.agents.extend(multi(&mut i)),
+            "-s" | "--skill" => opts.skills.extend(multi(&mut i)),
+            "--exclude" => opts.exclude.extend(multi(&mut i)),
+            "-y" | "--yes" => opts.yes = true,
+            "--copy" => opts.copy = true,
+            "--json" => opts.json = true,
+            "-l" | "--list" => opts.list_only = true,
+            "--all" => opts.all = true,
+            "--dry-run" => opts.dry_run = true,
+            "--frozen-lockfile" => opts.frozen = true,
+            "--no-frozen-lockfile" => opts.frozen = false,
+            "--force" => opts.force = true,
+            "--prune" => opts.prune = true,
+            "--discover" => opts.discover = true,
+            "--no-cleanup" => opts.no_cleanup = true,
+            "--no-remote" => opts.no_remote = true,
+            "-r" | "--recursive" => opts.recursive = true,
+            "-q" | "--quiet" | "--gitignore" | "--no-gitignore" | "--audit" => {}
+            "--bypass-audit" => {
+                return Err(
+                    "--bypass-audit does not exist in edging: the skillscan gate has no bypass (divergence D1)"
+                        .to_string(),
+                )
+            }
+            "--rename" => {
+                i += 1;
+                opts.rename = args.get(i).cloned();
+            }
+            "--source" => {
+                i += 1;
+                opts.source_filter = args.get(i).cloned();
+            }
+            other if other.starts_with("--agent=") => {
+                opts.agents.push(other["--agent=".len()..].to_string())
+            }
+            other if other.starts_with("--skill=") => {
+                opts.skills.push(other["--skill=".len()..].to_string())
+            }
+            other if other.starts_with("--rename=") => {
+                opts.rename = Some(other["--rename=".len()..].to_string())
+            }
+            other if other.starts_with('-') && other.len() > 1 => {
+                return Err(format!("unknown flag {other:?}"))
+            }
+            other => pos.push(other.to_string()),
+        }
+        i += 1;
+    }
+    Ok((opts, pos))
+}
+
+fn skills_verb(verb: &str, args: &[String]) -> ExitCode {
+    let roots = skills_roots();
+    let scan = edging::skillscan::SkillScan::discover();
+    let (opts, pos) = match parse_skills_opts(args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = |ok: bool| {
+        if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }
+    };
+    match verb {
+        "add" => {
+            let Some(source) = pos.first() else {
+                eprintln!(
+                    "usage: edging add <source> [-g] [-a <agents>] [-s <skills>] [-l] [--copy] [--rename <name>]"
+                );
+                return ExitCode::FAILURE;
+            };
+            match edging::skills::add(&roots, &scan, source, &opts) {
+                Ok(names) => {
+                    for n in &names {
+                        println!("{n}");
+                    }
+                    code(!names.is_empty() || opts.list_only)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "list" => match edging::skills::list(&roots, opts.global, &opts.agents) {
+            Ok(entries) => {
+                if opts.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&entries).unwrap_or_default()
+                    );
+                } else {
+                    for e in &entries {
+                        println!(
+                            "{:<24} {:<10} {} [{}]",
+                            e.name,
+                            e.status,
+                            e.path,
+                            e.agent_ids.join(",")
+                        );
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        "use" => {
+            let Some(spec) = pos.first() else {
+                eprintln!("usage: edging use <source>@<skill> [--agent <id>]");
+                return ExitCode::FAILURE;
+            };
+            match edging::skills::use_skill(&roots, &scan, spec) {
+                Ok(prompt) => {
+                    if let Some(agent_id) = opts.agents.first() {
+                        // Launch the named agent with the prompt as its
+                        // argument; if it cannot be spawned, print the
+                        // prompt so nothing is lost.
+                        match std::process::Command::new(agent_id).arg(&prompt).status() {
+                            Ok(_) => ExitCode::SUCCESS,
+                            Err(e) => {
+                                eprintln!(
+                                    "could not launch agent {agent_id:?}: {e} — prompt follows"
+                                );
+                                println!("{prompt}");
+                                ExitCode::FAILURE
+                            }
+                        }
+                    } else {
+                        println!("{prompt}");
+                        ExitCode::SUCCESS
+                    }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "check" => {
+            let entries = edging::skills::check(&roots, opts.global, &pos);
+            let bad = entries.iter().any(|e| {
+                matches!(
+                    e.status.as_str(),
+                    "outdated" | "missing" | "modified" | "failed"
+                )
+            });
+            if opts.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&entries).unwrap_or_default()
+                );
+            } else {
+                for e in &entries {
+                    println!("{:<24} {:<12} {}", e.name, e.status, e.source);
+                }
+            }
+            code(!bad)
+        }
+        "update" => {
+            if opts.json && !opts.yes {
+                eprintln!("update --json requires -y");
+                return ExitCode::FAILURE;
+            }
+            match edging::skills::update(&roots, &scan, &opts, &pos) {
+                Ok(results) => {
+                    let bad = results.iter().any(|(_, s)| s == "failed");
+                    if opts.json {
+                        let arr: Vec<_> = results
+                            .iter()
+                            .map(|(n, s)| serde_json::json!({"name": n, "status": s}))
+                            .collect();
+                        println!("{}", serde_json::to_string_pretty(&arr).unwrap_or_default());
+                    } else {
+                        for (n, s) in &results {
+                            println!("{n:<24} {s}");
+                        }
+                    }
+                    code(!bad)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "remove" => {
+            if pos.is_empty() && !opts.all && opts.skills.is_empty() {
+                eprintln!(
+                    "usage: edging remove <names|source...> | --all [-g] [-a <agents>] [--json]"
+                );
+                return ExitCode::FAILURE;
+            }
+            match edging::skills::remove(&roots, &pos, &opts) {
+                Ok(entries) => {
+                    let bad = entries
+                        .iter()
+                        .any(|e| matches!(e.status.as_str(), "not_found" | "failed"));
+                    if opts.json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&entries).unwrap_or_default()
+                        );
+                    } else {
+                        for e in &entries {
+                            println!("{:<24} {}", e.name, e.status);
+                        }
+                    }
+                    code(!bad)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "install" => {
+            // `install <source>` is `add` (census verb 8); bare
+            // `install` restores from the lockfile.
+            if !pos.is_empty() {
+                return skills_verb("add", args);
+            }
+            match edging::skills::install(&roots, &scan, &opts) {
+                Ok(results) => {
+                    let bad = results.iter().any(|(_, s)| s == "failed");
+                    for (n, s) in &results {
+                        println!("{n:<24} {s}");
+                    }
+                    code(!bad)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "sync" => match edging::skills::sync(&roots, &scan, &opts) {
+            Ok(results) => {
+                let bad = results.iter().any(|(_, s)| s == "failed");
+                for (n, s) in &results {
+                    println!("{n:<24} {s}");
+                }
+                code(!bad)
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        "init" => match edging::skills::init(&roots.project, pos.first().map(|s| s.as_str())) {
+            Ok(path) => {
+                println!("created {}", path.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        "migrate" => match edging::skills::migrate(&roots, opts.global, opts.dry_run) {
+            Ok(moved) => {
+                if opts.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&moved).unwrap_or_default()
+                    );
+                } else {
+                    for n in &moved {
+                        println!("migrated {n}");
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        "agents" => {
+            for a in edging::skills::agents() {
+                println!("{:<16} {:<24} {}", a.id, a.project, a.global.unwrap_or("—"));
+            }
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("unknown skills verb {verb}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn skills_find(args: &[String]) -> ExitCode {
+    let roots = skills_roots();
+    let owner = args
+        .windows(2)
+        .find(|w| w[0] == "--owner")
+        .map(|w| w[1].as_str());
+    let query = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let hits = edging::skills::find_skills(&roots, &query, owner);
+    if args.iter().any(|a| a == "--json") {
+        let arr: Vec<_> = hits
+            .iter()
+            .map(|(n, u)| serde_json::json!({"name": n, "url": u}))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&arr).unwrap_or_default());
+    } else {
+        for (n, u) in &hits {
+            println!("{n}  {u}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn skills_config(args: &[String]) -> ExitCode {
+    let roots = skills_roots();
+    let (local_path, global_path) = edging::skills::config_paths(&roots.project);
+    let want_global = args.iter().any(|a| a == "--global");
+    let want_local = args.iter().any(|a| a == "--local");
+    let json = args.iter().any(|a| a == "--json");
+    let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let target = if want_global {
+        &global_path
+    } else {
+        &local_path
+    };
+    match pos.first().map(|s| s.as_str()) {
+        None | Some("list") => {
+            let (show_local, show_global) = if want_local {
+                (true, false)
+            } else if want_global {
+                (false, true)
+            } else {
+                (true, true)
+            };
+            let mut merged: Vec<(String, String, &str)> = Vec::new();
+            if show_global {
+                for (k, v) in edging::skills::config_load(&global_path) {
+                    merged.push((k, v, "global"));
+                }
+            }
+            if show_local {
+                for (k, v) in edging::skills::config_load(&local_path) {
+                    merged.retain(|(ek, _, _)| *ek != k);
+                    merged.push((k, v, "local"));
+                }
+            }
+            merged.sort();
+            if json {
+                let arr: Vec<_> = merged
+                    .iter()
+                    .map(|(k, v, o)| serde_json::json!({"key": k, "value": v, "origin": o}))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&arr).unwrap_or_default());
+            } else {
+                for (k, v, o) in &merged {
+                    println!("{k} = {v} ({o})");
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Some("get") => {
+            let Some(key) = pos.get(1) else {
+                eprintln!("usage: edging config get <key>");
+                return ExitCode::FAILURE;
+            };
+            match edging::skills::config_merged(&roots.project).get(*key) {
+                Some(v) => {
+                    println!("{v}");
+                    ExitCode::SUCCESS
+                }
+                None => {
+                    eprintln!("config: no such key {key:?}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("set") => {
+            if pos.len() < 3 {
+                eprintln!("usage: edging config set <key> <vals...>");
+                return ExitCode::FAILURE;
+            }
+            let key = pos[1];
+            let vals = &pos[2..];
+            if vals.is_empty() {
+                eprintln!("usage: edging config set <key> <vals...>");
+                return ExitCode::FAILURE;
+            }
+            let mut map = edging::skills::config_load(target);
+            map.insert(
+                key.to_string(),
+                vals.iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            match edging::skills::config_save(target, &map) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("unset") => {
+            let Some(key) = pos.get(1) else {
+                eprintln!("usage: edging config unset <key>");
+                return ExitCode::FAILURE;
+            };
+            let mut map = edging::skills::config_load(target);
+            map.remove(*key);
+            match edging::skills::config_save(target, &map) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("init") => {
+            if target.exists() {
+                eprintln!("config: {} already exists", target.display());
+                return ExitCode::FAILURE;
+            }
+            match edging::skills::config_save(target, &std::collections::BTreeMap::new()) {
+                Ok(()) => {
+                    println!("created {}", target.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("path") => {
+            println!("local:  {}", local_path.display());
+            println!("global: {}", global_path.display());
+            ExitCode::SUCCESS
+        }
+        Some("validate") => {
+            let mut bad = false;
+            for p in [&local_path, &global_path] {
+                if p.exists() {
+                    let text = std::fs::read_to_string(p).unwrap_or_default();
+                    let malformed = text.lines().any(|l| {
+                        let t = l.trim();
+                        !t.is_empty()
+                            && !t.starts_with('#')
+                            && !t.starts_with("- ")
+                            && !t.contains(':')
+                    });
+                    println!(
+                        "{}: {}",
+                        p.display(),
+                        if malformed { "INVALID" } else { "OK" }
+                    );
+                    bad |= malformed;
+                }
+            }
+            if bad {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Some("edit") => {
+            let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vi".to_string());
+            match std::process::Command::new(&editor).arg(target).status() {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("config edit: cannot launch {editor}: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some(other) => {
+            eprintln!(
+                "unknown config subcommand {other:?} (list|get|set|unset|init|path|validate|edit)"
+            );
+            ExitCode::FAILURE
         }
     }
 }
