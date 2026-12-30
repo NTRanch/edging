@@ -1,20 +1,24 @@
-[workspace]
-resolver = "2"
-members = ["edging", "edging-core", "edging-registry", "edging-mcp"]
-
-[workspace.package]
+[package]
+name = "edging"
+version = "0.2.0"
 edition = "2024"
-version = "0.1.0"
 license = "MIT"
+description = "Edging — NTRanch source-material discovery: metasearch core, source registry, MCP server, and the skills CLI (one crate, three binaries: edging, edging-mcp, edging-core)."
 repository = "https://github.com/NTRanch/edging"
 rust-version = "1.85"
+keywords = ["search", "mcp", "skills", "metasearch"]
+categories = ["command-line-utilities"]
 
-[workspace.dependencies]
+[dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "0.8"
 url = "2.5"
 tantivy = "0.22"
+# Fleet pin (D-113): one rmcp version across every estate server,
+# modern era only (protocol 2026-07-28), stdio transport only.
+rmcp = { version = "=3.8.0", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 
 [profile.release]
 lto = false

@@ -9,9 +9,9 @@ LOG="$HOME/.GH/NTRanch/edging/gate.log"
 step() { echo "=== $* ===" | tee -a "$LOG"; "$@" 2>&1 | tee -a "$LOG"; return "${PIPESTATUS[0]}"; }
 rc=0
 step cargo fmt --check || rc=1
-step cargo clippy --workspace --all-targets -- -D warnings || rc=1
-step cargo test --workspace || rc=1
-step cargo build --workspace || rc=1
+step cargo clippy --all-targets -- -D warnings || rc=1
+step cargo test || rc=1
+step cargo build || rc=1
 step ./target/debug/edging-core --check-config || rc=1
 step ./target/debug/edging --check-config || rc=1
 echo "GATE_RC=$rc" | tee -a "$LOG"
