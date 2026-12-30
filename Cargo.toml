@@ -8,6 +8,7 @@ repository = "https://github.com/NTRanch/edging"
 rust-version = "1.85"
 keywords = ["search", "mcp", "skills", "metasearch"]
 categories = ["command-line-utilities"]
+exclude = ["broker-round2.log", "broker-round3.log", "gate.log", "/target", ".git"]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
