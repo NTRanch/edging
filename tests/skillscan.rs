@@ -142,3 +142,114 @@ fn missing_binary_is_an_error_not_a_pass() {
     assert!(scan.check_dir(&skill).is_err());
     let _ = fs::remove_dir_all(&d);
 }
+
+// ---------------------------------------------------------------------------
+// Step-3B: the `assess` passthrough. Fixtures stay INERT TEXT: the
+// stub checker answers `assess` with a canned step-3A artefact
+// (level keyed on ASSESS-<LEVEL> marker files); the legacy stub
+// has no assess verb at all.
+
+#[cfg(unix)]
+fn write_assess_stub(dir: &Path, legacy: bool) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let assess = if legacy {
+        "echo 'error: unknown verb: assess' >&2; exit 1\n"
+    } else {
+        "level=none\n\
+         if [ -e \"$target/ASSESS-CRITICAL\" ]; then level=critical; fi\n\
+         printf '{\"target\":\"%s\",\"model\":\"%s\",\"advisory\":true,\"deterministic_reference\":{\"verdict\":\"CLEAN\",\"score\":0,\"source\":\"check (stub)\"},\"dropped_nonverbatim\":0,\"extractions\":[],\"assessment\":{\"findings\":[],\"level\":\"%s\"}}' \"$target\" \"$model\" \"$level\"\n\
+         exit 0\n"
+    };
+    let stub = dir.join(if legacy { "legacy-stub" } else { "assess-stub" });
+    fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\n\
+             verb=\"\"; target=\"\"; model=\"\"; prev=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev\" = \"--model\" ]; then model=\"$a\"; fi\n\
+               if [ -z \"$verb\" ] && {{ [ \"$a\" = \"check\" ] || [ \"$a\" = \"assess\" ]; }}; then verb=\"$a\"; prev=\"$a\"; continue; fi\n\
+               if [ -n \"$verb\" ] && [ \"$prev\" = \"$verb\" ] && [ -z \"$target\" ]; then target=\"$a\"; fi\n\
+               prev=\"$a\"\n\
+             done\n\
+             if [ \"$verb\" = \"assess\" ]; then {assess} fi\n\
+             printf '%s\\n' '{{\"target\":\"stub\",\"score\":0,\"verdict\":\"CLEAN\",\"files_scanned\":1,\"findings\":[]}}'\n\
+             exit 0\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    stub
+}
+
+#[cfg(unix)]
+fn assess_fixture(d: &Path) -> PathBuf {
+    let skill = d.join("assessed-skill");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: assessed-skill\ndescription: inert fixture\n---\n# Assessed\n",
+    )
+    .unwrap();
+    fs::write(skill.join("ASSESS-CRITICAL"), "inert\n").unwrap();
+    skill
+}
+
+#[cfg(unix)]
+#[test]
+fn assess_passthrough_relays_the_stub_artefact() {
+    let d = tmpdir("assess");
+    let stub = write_assess_stub(&d, false);
+    let skill = assess_fixture(&d);
+    let scan = edging::skillscan::SkillScan::with_binary(stub, None);
+    let artefact = scan.assess(&skill, Some("stub-model"), None).unwrap();
+    assert_eq!(artefact["advisory"], true);
+    assert_eq!(artefact["model"], "stub-model");
+    assert_eq!(artefact["assessment"]["level"], "critical");
+}
+
+#[cfg(unix)]
+#[test]
+fn assess_legacy_binary_yields_the_named_error() {
+    let d = tmpdir("assess-legacy");
+    let stub = write_assess_stub(&d, true);
+    let skill = assess_fixture(&d);
+    let scan = edging::skillscan::SkillScan::with_binary(stub, None);
+    let err = scan.assess(&skill, Some("stub-model"), None).unwrap_err();
+    assert!(err.contains("skillscan assess"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn assess_cli_verb_relays_artefact_and_names_legacy_error() {
+    let d = tmpdir("assess-cli");
+    let stub = write_assess_stub(&d, false);
+    let legacy = write_assess_stub(&d, true);
+    let skill = assess_fixture(&d);
+    let bin = env!("CARGO_BIN_EXE_edging");
+    let out = std::process::Command::new(bin)
+        .args(["skillscan", "assess"])
+        .arg(&skill)
+        .args(["--model", "stub-model", "--json"])
+        .env("SKILLSCAN_BIN", &stub)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let artefact: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(artefact["assessment"]["level"], "critical");
+    let out = std::process::Command::new(bin)
+        .args(["skillscan", "assess"])
+        .arg(&skill)
+        .args(["--model", "stub-model"])
+        .env("SKILLSCAN_BIN", &legacy)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("skillscan assess"), "{stderr}");
+}

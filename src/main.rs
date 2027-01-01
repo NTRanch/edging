@@ -10,7 +10,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         println!(
-            "edging {} — source-material discovery (NTRanch)\n\nUSAGE:\n  edging search <query> [--json] [--explain]\n  edging search <query> [--json]\n  edging --check-config\n  edging --check-engines\n  edging skillscan check <dir> [--json]\n  edging skillscan check-url <url> [--json]\n  edging skillscan refresh\n  edging add <source> [-g] [-a <agents>] [-s <skills>] [-l] [--copy]\n  edging list|check|update|remove [-g] [--json]\n  edging install [--frozen-lockfile] | sync | migrate | init [name]\n  edging use <source>@<skill> | find <query> | config [list|get|set|unset|init|path|validate|edit]\n  edging agents\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
+            "edging {} — source-material discovery (NTRanch)\n\nUSAGE:\n  edging search <query> [--json] [--explain]\n  edging search <query> [--json]\n  edging --check-config\n  edging --check-engines\n  edging skillscan check <dir> [--json]\n  edging skillscan check-url <url> [--json]\n  edging skillscan refresh\n  edging skillscan assess <dir> [--model <name>] [--rose-url <url>] [--json]\n  edging add <source> [-g] [-a <agents>] [-s <skills>] [-l] [--copy]\n  edging list|check|update|remove [-g] [--json]\n  edging install [--frozen-lockfile] | sync | migrate | init [name]\n  edging use <source>@<skill> | find <query> | config [list|get|set|unset|init|path|validate|edit]\n  edging agents\n\nThe interactive finder arrives in Phase 3; every capability\nships first as a non-interactive verb (dual usability).",
             edging::VERSION
         );
         return ExitCode::SUCCESS;
@@ -243,11 +243,36 @@ fn edging_skillscan(args: &[String]) -> i32 {
                 return 1;
             }
         },
+        (Some("assess"), Some(dir)) => {
+            let opt_val = |flag: &str| {
+                args.iter()
+                    .position(|a| a == flag)
+                    .and_then(|i| args.get(i + 1))
+                    .map(String::as_str)
+            };
+            match scan.assess(
+                std::path::Path::new(dir),
+                opt_val("--model"),
+                opt_val("--rose-url"),
+            ) {
+                Ok(artefact) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&artefact).unwrap_or_default()
+                    );
+                    return 0;
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return 1;
+                }
+            }
+        }
         (Some("check"), Some(dir)) => scan.check_dir(std::path::Path::new(dir)),
         (Some("check-url"), Some(url)) => scan.check_url(url),
         _ => {
             eprintln!(
-                "usage: edging skillscan check <dir> [--json] | check-url <url> [--json] | refresh"
+                "usage: edging skillscan check <dir> [--json] | check-url <url> [--json] | assess <dir> [--model <name>] [--rose-url <url>] [--json] | refresh"
             );
             return 2;
         }

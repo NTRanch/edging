@@ -5,7 +5,10 @@
 //! It never executes, sources, or installs anything it scans.
 //!
 //! CLI contract (skillscan 0.1.0): `skillscan [--intel <path>] check <dir>
-//! [--json]`, `check-url <url> [--json]`, `refresh`, `--version`.
+//! [--json]`, `check-url <url> [--json]`, `refresh`, `--version`. The
+//! advisory `assess <dir> [--model <name>] [--rose-url <url>]` verb
+//! (SkillSlicer step 3A) is relayed by [`SkillScan::assess`] when the
+//! configured binary provides it.
 //! Exit codes: 0 CLEAN, 1 FINDINGS, 2 BLOCK.
 //!
 //! Binary resolution: `$SKILLSCAN_BIN`, else `skillscan` on `PATH`.
@@ -197,6 +200,55 @@ impl SkillScan {
             ));
         }
         Ok(report)
+    }
+
+    /// Run the checker's advisory `assess` verb over one skill
+    /// directory and relay its artefact verbatim (SkillSlicer
+    /// step 3B passthrough). The artefact is the step-3A shape
+    /// (`advisory: true`, an aggregate `assessment.level`); this
+    /// app validates only that the reply is a JSON object
+    /// carrying `advisory: true` — the assessment itself is the
+    /// checker's, and its level never changes any outcome here.
+    /// A checker binary without an `assess` verb (the deployed
+    /// `skillscan` today) fails the invocation, and the error
+    /// names the assess route: `skillscan assess: ...`.
+    pub fn assess(
+        &self,
+        dir: &Path,
+        model: Option<&str>,
+        rose_url: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        let mut cmd = self.base_command();
+        cmd.arg("assess").arg(dir);
+        if let Some(model) = model {
+            cmd.arg("--model").arg(model);
+        }
+        if let Some(url) = rose_url {
+            cmd.arg("--rose-url").arg(url);
+        }
+        let out = cmd
+            .output()
+            .map_err(|e| format!("skillscan assess: cannot run {:?}: {e}", self.binary))?;
+        if !out.status.success() {
+            return Err(format!(
+                "skillscan assess: exit {}: {}",
+                out.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        let artefact: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+            format!(
+                "skillscan assess: unparseable artefact ({e}): {}",
+                String::from_utf8_lossy(&out.stdout)
+            )
+        })?;
+        if artefact["advisory"] != serde_json::Value::Bool(true) {
+            return Err(format!(
+                "skillscan assess: malformed artefact (advisory is not true): {}",
+                String::from_utf8_lossy(&out.stdout)
+            ));
+        }
+        Ok(artefact)
     }
 
     /// Check one skill directory (or a tree of skills). Data only — the
